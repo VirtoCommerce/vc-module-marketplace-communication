@@ -8,7 +8,7 @@
   <dependencies>
     <dependency id="VirtoCommerce.Core" version="3.1000.0" />
     <dependency id="VirtoCommerce.Communication" version="3.1000.0" />
-    <dependency id="VirtoCommerce.MarketplaceVendor" version="3.1002.0-alpha.1040" />
+    <dependency id="VirtoCommerce.MarketplaceVendor" version="3.1002.0" />
     <dependency id="VirtoCommerce.Orders" version="3.1000.0" />
   </dependencies>
 
