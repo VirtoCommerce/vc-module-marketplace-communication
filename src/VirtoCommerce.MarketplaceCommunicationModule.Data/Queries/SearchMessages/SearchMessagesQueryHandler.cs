@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using VirtoCommerce.CommunicationModule.Core.Models.Search;
 using VirtoCommerce.CommunicationModule.Core.Services;
+using VirtoCommerce.MarketplaceCommunicationModule.Core.Services;
 using VirtoCommerce.MarketplaceVendorModule.Core.Common;
 using VirtoCommerce.Platform.Core.Common;
 using CoreModuleConstants = VirtoCommerce.CommunicationModule.Core.ModuleConstants;
@@ -14,16 +15,29 @@ public class SearchMessagesQueryHandler : IQueryHandler<SearchMessagesQuery, Sea
     private readonly IMessageSearchService _messageSearchService;
     private readonly IConversationService _conversationService;
     private readonly ICommunicationUserService _communicationUserService;
+    private readonly ISellerMessageAccessService _sellerMessageAccessService;
 
+    [Obsolete("Use the constructor with ISellerMessageAccessService: without it, a seller finds messages of conversations it does not take part in.")]
     public SearchMessagesQueryHandler(
         IMessageSearchService messageSearchService,
         IConversationService conversationService,
         ICommunicationUserService communicationUserService
         )
+        : this(messageSearchService, conversationService, communicationUserService, null)
+    {
+    }
+
+    public SearchMessagesQueryHandler(
+        IMessageSearchService messageSearchService,
+        IConversationService conversationService,
+        ICommunicationUserService communicationUserService,
+        ISellerMessageAccessService sellerMessageAccessService
+        )
     {
         _messageSearchService = messageSearchService;
         _conversationService = conversationService;
         _communicationUserService = communicationUserService;
+        _sellerMessageAccessService = sellerMessageAccessService;
     }
 
     public virtual async Task<SearchMessageResult> Handle(SearchMessagesQuery request, CancellationToken cancellationToken)
@@ -36,6 +50,13 @@ public class SearchMessagesQueryHandler : IQueryHandler<SearchMessagesQuery, Sea
         if (string.IsNullOrEmpty(request.ConversationId) && !string.IsNullOrEmpty(request.EntityId) && !string.IsNullOrEmpty(request.EntityType))
         {
             request.ConversationId = (await _conversationService.GetConversationByEntity(request.EntityId, request.EntityType))?.Id;
+        }
+
+        // A seller searches only in one conversation it takes part in: without a conversation, the search covers all messages
+        if (_sellerMessageAccessService != null &&
+            !await _sellerMessageAccessService.CanReadConversationAsync(request.SellerId, request.ConversationId))
+        {
+            return AbstractTypeFactory<SearchMessageResult>.TryCreateInstance();
         }
 
         if (request.UnreadOnly)
