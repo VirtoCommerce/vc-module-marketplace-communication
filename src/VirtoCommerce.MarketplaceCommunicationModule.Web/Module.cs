@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -8,7 +9,9 @@ using VirtoCommerce.MarketplaceCommunicationModule.Core;
 using VirtoCommerce.MarketplaceCommunicationModule.Core.Services;
 using VirtoCommerce.MarketplaceCommunicationModule.Data;
 using VirtoCommerce.MarketplaceCommunicationModule.Data.Repositories;
+using VirtoCommerce.MarketplaceCommunicationModule.Data.Services;
 using VirtoCommerce.MarketplaceCommunicationModule.Web.Authorization;
+using VirtoCommerce.MarketplaceCommunicationModule.Web.Filters;
 using VirtoCommerce.Platform.Core.Modularity;
 using VirtoCommerce.Platform.Core.Settings;
 
@@ -30,6 +33,11 @@ public class Module : IModule, IHasConfiguration
         serviceCollection.AddMediatR(configuration => configuration.RegisterServicesFromAssemblyContaining<Anchor>());
 
         serviceCollection.AddSingleton<IUserIdProvider, PushNotificationOperatorIdProvider>();
+
+        serviceCollection.AddTransient<ISellerMessageAccessService, SellerMessageAccessService>();
+
+        serviceCollection.AddTransient<CommunicationApiExceptionFilter>();
+        serviceCollection.Configure<MvcOptions>(options => options.Filters.AddService<CommunicationApiExceptionFilter>());
     }
 
     public void PostInitialize(IApplicationBuilder appBuilder)

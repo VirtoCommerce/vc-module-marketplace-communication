@@ -28,7 +28,8 @@ public class SearchConversationsQueryHandler : IQueryHandler<SearchConversations
             throw new ArgumentNullException(nameof(request));
         }
 
-        if ((request.UserIds == null || request.UserIds.Length == 0) && !string.IsNullOrEmpty(request.SellerId))
+        // A seller finds only conversations it takes part in, whatever users the request names
+        if (!string.IsNullOrEmpty(request.SellerId))
         {
             var sellerCommunicationUser = await _communicationUserService.GetOrCreateCommunicationUser(request.SellerId, CoreModuleConstants.CommunicationUserType.Organization);
             request.UserIds = [sellerCommunicationUser?.Id];
