@@ -14,12 +14,17 @@ using VirtoCommerce.CommunicationModule.Core.Models.Search;
 using VirtoCommerce.CommunicationModule.Core.Services;
 using VirtoCommerce.MarketplaceCommunicationModule.Core.Models;
 using VirtoCommerce.MarketplaceCommunicationModule.Data.Commands;
+using VirtoCommerce.MarketplaceCommunicationModule.Data.Commands.CreateConversation;
 using VirtoCommerce.MarketplaceCommunicationModule.Data.Queries;
 using VirtoCommerce.MarketplaceCommunicationModule.Data.Queries.GetThread;
 using VirtoCommerce.MarketplaceCommunicationModule.Data.Services;
 using VirtoCommerce.MarketplaceCommunicationModule.Web.Controllers.Api;
 using VirtoCommerce.MarketplaceCommunicationModule.Web.Filters;
+using VirtoCommerce.MarketplaceVendorModule.Core.Domains;
+using VirtoCommerce.MarketplaceVendorModule.Data.Services;
+using VirtoCommerce.OrdersModule.Core.Model;
 using Xunit;
+using EntityType = VirtoCommerce.MarketplaceCommunicationModule.Core.ModuleConstants.EntityType;
 using CoreModuleConstants = VirtoCommerce.CommunicationModule.Core.ModuleConstants;
 
 namespace VirtoCommerce.MarketplaceCommunicationModule.Tests;
@@ -351,6 +356,50 @@ public class MessageRightsTests
         _messageService.Verify(x => x.SetMessageReaction(MessageByB, OperatorUser, "+1"), Times.Once);
     }
 
+    [Theory]
+    [InlineData(SellerA, EntityType.Product, "product-of-b", false)]
+    [InlineData(SellerA, EntityType.Offer, "offer-of-b", false)]
+    [InlineData(SellerA, EntityType.Order, "order-of-b", false)]
+    [InlineData(SellerA, EntityType.Offer, "missing-offer", false)]
+    [InlineData(SellerB, EntityType.Product, "product-of-b", true)]
+    [InlineData(SellerB, EntityType.Offer, "offer-of-b", true)]
+    [InlineData(SellerB, EntityType.Order, "order-of-b", true)]
+    [InlineData(null, EntityType.Order, "order-of-b", true)]
+    public async Task CreateConversation_AboutAnItem_OnlyTheItemSellerOrOperator(string sellerId, string entityType, string entityId, bool allowed)
+    {
+        // Arrange
+        var handler = CreateConversationHandler(Conversation(ConversationOfB, SellerBUser, OperatorUser));
+        var command = new CreateConversationCommand { UserIds = [OperatorUser], EntityId = entityId, EntityType = entityType, SellerId = sellerId };
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => handler.Handle(command, CancellationToken.None));
+
+        // Assert
+        if (allowed)
+        {
+            Assert.Null(exception);
+        }
+        else
+        {
+            Assert.IsType<MessageAccessDeniedException>(exception);
+            _conversationService.Verify(x => x.GetOrCreateConversation(It.IsAny<IList<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+    }
+
+    [Fact]
+    public async Task CreateConversation_ExistingConversationWithoutTheSeller_IsDenied()
+    {
+        // Arrange: an entity type that is not checked, whose conversation seller A does not take part in
+        var handler = CreateConversationHandler(Conversation(ConversationOfB, SellerBUser, OperatorUser));
+        var command = new CreateConversationCommand { UserIds = [OperatorUser], EntityId = "quote-of-b", EntityType = "QuoteRequest", SellerId = SellerA };
+
+        // Act
+        var exception = await Record.ExceptionAsync(() => handler.Handle(command, CancellationToken.None));
+
+        // Assert
+        Assert.IsType<MessageAccessDeniedException>(exception);
+    }
+
     [Fact]
     public void ExceptionFilter_AccessDenied_Returns403()
     {
@@ -367,6 +416,26 @@ public class MessageRightsTests
         var result = Assert.IsType<ObjectResult>(context.Result);
         Assert.Equal(StatusCodes.Status403Forbidden, result.StatusCode);
         Assert.True(context.ExceptionHandled);
+    }
+
+    private CreateConversationCommandHandler CreateConversationHandler(Conversation existing)
+    {
+        // Seller B has one product, one offer and one order
+        var products = new Mock<ISellerProductCrudService>();
+        products.Setup(x => x.GetAsync(It.IsAny<IList<string>>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((IList<string> ids, string _, bool _) => ids.Contains("product-of-b") ? [new SellerProduct { Id = "product-of-b", SellerId = SellerB }] : []);
+        var offers = new Mock<IOfferCrudService>();
+        offers.Setup(x => x.GetAsync(It.IsAny<IList<string>>(), It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((IList<string> ids, string _, bool _) => ids.Contains("offer-of-b") ? [new Offer { Id = "offer-of-b", SellerId = SellerB }] : []);
+        var orders = new Mock<ISellerOrderCrudService>();
+        orders.Setup(x => x.GetByIdsAsync(It.IsAny<string[]>()))
+            .ReturnsAsync((string[] ids) => ids.Contains("order-of-b") ? [SellerOrder.FromOrder(new CustomerOrder { Id = "order-of-b", EmployeeId = SellerB })] : []);
+        _conversationService
+            .Setup(x => x.GetOrCreateConversation(It.IsAny<IList<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(existing);
+
+        return new CreateConversationCommandHandler(_communicationUserService.Object, _conversationService.Object,
+            products.Object, offers.Object, orders.Object, AccessService());
     }
 
     private SellerMessageAccessService AccessService() =>
